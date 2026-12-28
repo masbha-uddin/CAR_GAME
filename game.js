@@ -335,7 +335,7 @@
     windows: Math.random() > 0.25,
   }));
 
-  // Input state
+  // Input state (keyboard + mobile gyroscope tilt + touch drag fallback)
   const keys = {
     left: false,
     right: false,
@@ -344,6 +344,19 @@
     nitro: false,
     wheelie: false,
   };
+  const isTouchDevice = ('ontouchstart' in window) || navigator.maxTouchPoints > 0 || window.matchMedia('(hover: none) and (pointer: coarse)').matches;
+  let tiltEnabled = false;
+  let tiltActive = false;
+  let tiltSteer = 0; // -1..1 analog tilt from mobile gyroscope
+  let tiltZero = null; // optional baseline calibration
+  let touchDragActive = false;
+  let touchStartX = 0;
+  let touchStartY = 0;
+  let touchDragSteer = 0;
+  let touchHoldNitro = false;
+  let touchBrake = false;
+  let touchWheelie = false;
+  const tiltHintEl = document.getElementById('tilt-hint');
 
   let wheelieTime = 0;
   let missionCheckTimer = 0;
@@ -870,9 +883,67 @@
     updateHUD();
   }
 
+  function requestMotionPermission() {
+    if (tiltEnabled) return;
+    if (typeof DeviceOrientationEvent === 'undefined') return;
+    const attach = () => {
+      if (tiltEnabled) return;
+      tiltEnabled = true;
+      window.addEventListener('deviceorientation', handleDeviceOrientation, { passive: true });
+    };
+    if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+      DeviceOrientationEvent.requestPermission()
+        .then((res) => {
+          if (res === 'granted') attach();
+        })
+        .catch(() => {});
+    } else {
+      attach();
+    }
+  }
+
+  function handleDeviceOrientation(e) {
+    if (e.gamma === null && e.beta === null) return;
+    // Detect screen orientation so tilting phone LEFT always steers LEFT
+    const angle = (screen.orientation && typeof screen.orientation.angle === 'number')
+      ? screen.orientation.angle
+      : (typeof window.orientation === 'number' ? window.orientation : 0);
+
+    let raw = 0;
+    if (angle === 90) {
+      raw = e.beta || 0;
+    } else if (angle === -90 || angle === 270) {
+      raw = -(e.beta || 0);
+    } else if (angle === 180) {
+      raw = -(e.gamma || 0);
+    } else {
+      raw = e.gamma || 0; // Portrait default: negative = tilted left, positive = tilted right
+    }
+
+    if (tiltZero === null) tiltZero = raw;
+    const rel = raw - tiltZero;
+    const deadzone = 2.6;
+    const maxTilt = 22;
+    let norm = 0;
+    if (Math.abs(rel) > deadzone) {
+      norm = clamp((Math.abs(rel) - deadzone) / (maxTilt - deadzone), 0, 1) * Math.sign(rel);
+    }
+    tiltSteer = lerp(tiltSteer, norm, 0.35);
+    tiltActive = true;
+  }
+
   function startGame() {
     stopGaragePreviewLoop();
     audio.init();
+    if (isTouchDevice) {
+      requestMotionPermission();
+      tiltZero = null; // recalibrate straight-ahead angle on each race start
+      if (tiltHintEl) {
+        tiltHintEl.textContent = 'TILT LEFT / RIGHT TO STEER • HOLD TO NITRO';
+        tiltHintEl.classList.remove('hidden', 'fade');
+        setTimeout(() => tiltHintEl.classList.add('fade'), 4000);
+      }
+    }
     resetRace();
     ui.menu.classList.add('hidden');
     ui.garage.classList.add('hidden');
@@ -1077,8 +1148,13 @@
 
     const bike = getActiveBike();
 
+    // Auto-accelerate on mobile/touch devices (no gas button needed!)
+    const autoGas = isTouchDevice && !touchBrake && !keys.down;
+    const gasPressed = keys.up || autoGas;
+    const brakePressed = keys.down || touchBrake;
+
     // Nitro logic
-    const wantsNitro = keys.nitro && nitro > 2 && crashTimer <= 0 && speed > MAX_SPEED_UNITS * 0.18;
+    const wantsNitro = (keys.nitro || touchHoldNitro) && nitro > 2 && crashTimer <= 0 && speed > MAX_SPEED_UNITS * 0.18;
     const nitroActive = wantsNitro || boostTimer > 0;
     if (wantsNitro) {
       nitro = Math.max(0, nitro - dt * (32 / bike.nitroMult));
@@ -1089,7 +1165,7 @@
     }
 
     // Wheelie logic
-    const canWheelie = keys.wheelie && speedRatio > 0.25 && !offRoad && crashTimer <= 0;
+    const canWheelie = (keys.wheelie || touchWheelie) && speedRatio > 0.25 && !offRoad && crashTimer <= 0;
     wheelie = lerp(wheelie, canWheelie ? 1 : 0, dt * (canWheelie ? 5.5 : 7.5));
     if (wheelie > 0.45) {
       score += dt * 180 * wheelie;
@@ -1105,11 +1181,11 @@
 
     if (crashTimer > 0) {
       speed = Math.max(0, speed - 7500 * dt);
-    } else if (keys.up || nitroActive) {
+    } else if (gasPressed || nitroActive) {
       // Slight torque drop-off near top speed
       const torque = 1.12 - Math.min(0.65, (speed / baseMax) * 0.55);
       speed += accelRate * torque * dt;
-    } else if (keys.down) {
+    } else if (brakePressed) {
       speed -= brakeRate * dt;
     } else {
       speed -= decelRate * dt;
@@ -1142,8 +1218,17 @@
       records.missionStats.maxSpeed = kmh;
     }
 
-    // Steering & lean physics (scaled by active motorcycle handling!)
-    const steerInput = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    // Steering & lean physics (Keyboard + smooth analog Mobile Tilt + Drag fallback!)
+    const keySteer = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    let steerInput = keySteer;
+    if (keySteer === 0) {
+      if (touchDragActive && Math.abs(touchDragSteer) > 0.04) {
+        steerInput = touchDragSteer;
+      } else if (tiltActive) {
+        steerInput = tiltSteer;
+      }
+    }
+    steerInput = clamp(steerInput, -1, 1);
     const steerAuthority = (0.35 + Math.min(1, speedRatio * 1.45) * 1.65) * bike.handleMult * (crashTimer > 0 ? 0.3 : 1);
     const dx = dt * 1.18 * steerAuthority;
 
@@ -1328,7 +1413,7 @@
 
     // Simulated 6-speed gearbox & audio
     const gear = speed < 150 ? 1 : clamp(Math.floor(speedRatio * 6) + 1, 1, 6);
-    audio.updateEngine(speedRatio, gear, keys.up || nitroActive, nitroActive, offRoad, true);
+    audio.updateEngine(speedRatio, gear, gasPressed || nitroActive, nitroActive, offRoad, true);
 
     updateHUD(gear, nitroActive, kmh);
   }
@@ -2647,7 +2732,7 @@
     }
 
     // Draw player motorcycle in foreground (skip on menu overlay so road feels open & cinematic, or show cruising!)
-    const nitroActive = (keys.nitro && nitro > 2 && crashTimer <= 0) || boostTimer > 0;
+    const nitroActive = ((keys.nitro || touchHoldNitro) && nitro > 2 && crashTimer <= 0) || boostTimer > 0;
     const bikeBlink = invulnTimer > 0 && Math.floor(invulnTimer * 16) % 2 === 0;
     if (!bikeBlink) {
       const bounce = state === 'racing' ? Math.sin(position * 0.02) * (speed / MAX_SPEED_UNITS) * (offRoad ? 6 : 2.2) : Math.sin(performance.now() * 0.004) * 2;
@@ -2659,7 +2744,7 @@
         getPlayerLivery(),
         state === 'menu' ? Math.sin(performance.now() * 0.0012) * 0.28 : steer,
         wheelie,
-        keys.down && state === 'racing',
+        (keys.down || touchBrake) && state === 'racing',
         nitroActive && state === 'racing',
         wheelSpin,
         true
@@ -2862,33 +2947,65 @@
 
   window.addEventListener('blur', () => {
     Object.keys(keys).forEach((k) => (keys[k] = false));
+    touchDragActive = false;
+    touchDragSteer = 0;
+    touchHoldNitro = false;
+    touchBrake = false;
+    touchWheelie = false;
   });
 
-  // Touch controls
-  function bindTouch(id, keyName) {
-    const el = document.getElementById(id);
-    if (!el) return;
-    const on = (e) => {
-      e.preventDefault();
-      audio.init();
-      keys[keyName] = true;
-      el.classList.add('pressed');
-    };
-    const off = (e) => {
-      e.preventDefault();
-      keys[keyName] = false;
-      el.classList.remove('pressed');
-    };
-    el.addEventListener('pointerdown', on);
-    el.addEventListener('pointerup', off);
-    el.addEventListener('pointerleave', off);
-    el.addEventListener('pointercancel', off);
-  }
-  bindTouch('touch-left', 'left');
-  bindTouch('touch-right', 'right');
-  bindTouch('touch-gas', 'up');
-  bindTouch('touch-brake', 'down');
-  bindTouch('touch-nitro', 'nitro');
+  // Button-free mobile touch gestures directly on the road canvas:
+  // - Tilt phone LEFT / RIGHT to steer (gyroscope / accelerometer)
+  // - Fallback drag LEFT / RIGHT if sensor unavailable
+  // - Hold anywhere to trigger Nitro boost
+  // - Swipe UP for Wheelie, swipe DOWN to Brake
+  canvas.addEventListener('touchstart', (e) => {
+    if (state !== 'racing') return;
+    audio.init();
+    requestMotionPermission();
+    const t = e.touches[0];
+    if (!t) return;
+    touchStartX = t.clientX;
+    touchStartY = t.clientY;
+    touchDragActive = true;
+    touchDragSteer = 0;
+    touchHoldNitro = true;
+    touchBrake = false;
+    touchWheelie = false;
+  }, { passive: true });
+
+  canvas.addEventListener('touchmove', (e) => {
+    if (state !== 'racing' || !touchDragActive) return;
+    const t = e.touches[0];
+    if (!t) return;
+    const dx = t.clientX - touchStartX;
+    const dy = t.clientY - touchStartY;
+    // Only use drag steering if user drags noticeably or device has no tilt sensor
+    if (!tiltActive || Math.abs(dx) > 18) {
+      touchDragSteer = clamp(dx / Math.max(85, width * 0.2), -1, 1);
+    }
+    if (dy < -42) {
+      touchWheelie = true;
+      touchBrake = false;
+    } else if (dy > 48) {
+      touchBrake = true;
+      touchHoldNitro = false;
+      touchWheelie = false;
+    } else {
+      touchBrake = false;
+      touchWheelie = false;
+    }
+  }, { passive: true });
+
+  const endCanvasTouch = () => {
+    touchDragActive = false;
+    touchDragSteer = 0;
+    touchHoldNitro = false;
+    touchBrake = false;
+    touchWheelie = false;
+  };
+  canvas.addEventListener('touchend', endCanvasTouch, { passive: true });
+  canvas.addEventListener('touchcancel', endCanvasTouch, { passive: true });
 
   // UI Buttons
   function toggleMute() {

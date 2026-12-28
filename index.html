@@ -113,18 +113,8 @@
         </div>
       </div>
 
-      <!-- On-screen touch controls (auto-shown on touch / narrow viewports) -->
-      <div class="touch-controls" id="touch-controls">
-        <div class="touch-pad-left">
-          <button class="touch-btn" id="touch-left" aria-label="Steer Left">◀</button>
-          <button class="touch-btn" id="touch-right" aria-label="Steer Right">▶</button>
-        </div>
-        <div class="touch-pad-right">
-          <button class="touch-btn touch-nitro" id="touch-nitro" aria-label="Nitro Boost">⚡</button>
-          <button class="touch-btn touch-brake" id="touch-brake" aria-label="Brake">■</button>
-          <button class="touch-btn touch-gas" id="touch-gas" aria-label="Accelerate">▲</button>
-        </div>
-      </div>
+      <!-- Tilt steering & gesture hint for mobile (no buttons!) -->
+      <div class="tilt-hint hidden" id="tilt-hint">TILT LEFT / RIGHT TO STEER • HOLD TO NITRO</div>
     </div>
 
     <!-- START SCREEN -->
@@ -180,6 +170,7 @@
           <div class="ctrl-item"><kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd> Steer</div>
           <div class="ctrl-item"><kbd>Space</kbd><kbd>Shift</kbd> Nitro</div>
           <div class="ctrl-item"><kbd>E</kbd><kbd>Z</kbd> Wheelie</div>
+          <div class="ctrl-item"><kbd>📱 Tilt</kbd> Mobile Steer (No Buttons)</div>
         </div>
       </div>
     </div>
