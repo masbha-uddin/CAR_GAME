@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Masbha — Motorcycle Racing</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:ital,wght@0,500;0,700;1,700&family=Inter:wght@500;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="game-canvas" aria-label="Apex Moto Racing Canvas"></canvas>
+
+    <!-- HUD (shown during active race / countdown) -->
+    <div id="hud" class="hud hidden">
+      <div class="hud-top">
+        <div class="hud-group">
+          <div class="hud-card" id="hud-pos-card">
+            <span class="hud-label" id="hud-pos-label">POS</span>
+            <span class="hud-value accent" id="hud-pos">1<small>/16</small></span>
+          </div>
+          <div class="hud-card" id="hud-lap-card">
+            <span class="hud-label" id="hud-lap-label">LAP</span>
+            <span class="hud-value" id="hud-lap">1<small>/3</small></span>
+          </div>
+          <div class="hud-card">
+            <span class="hud-label" id="hud-time-label">TIME</span>
+            <span class="hud-value mono" id="hud-time">00:00.0</span>
+          </div>
+        </div>
+
+        <div class="hud-center-banner" id="hud-banner" aria-live="polite"></div>
+
+        <div class="hud-group hud-group-right">
+          <div class="hud-card coin-card">
+            <span class="hud-label">COINS</span>
+            <span class="hud-value coin mono"><span class="coin-dot" aria-hidden="true"></span><span id="hud-coins">0</span></span>
+          </div>
+          <div class="hud-card score-card">
+            <span class="hud-label" id="hud-score-label">SCORE</span>
+            <span class="hud-value mono" id="hud-score">0</span>
+          </div>
+          <button class="icon-btn" id="btn-mute" title="Toggle Sound (M)" aria-label="Toggle Sound">
+            <svg id="icon-sound-on" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+            </svg>
+            <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <line x1="23" y1="9" x2="17" y2="15" />
+              <line x1="17" y1="9" x2="23" y2="15" />
+            </svg>
+          </button>
+          <button class="icon-btn" id="btn-pause" title="Pause (P / Esc)" aria-label="Pause Game">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+              <rect x="6" y="4" width="4" height="16" rx="1" />
+              <rect x="14" y="4" width="4" height="16" rx="1" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- Countdown / Start Lights -->
+      <div id="countdown-overlay" class="countdown-overlay hidden">
+        <div class="countdown-text" id="countdown-text">3</div>
+      </div>
+
+      <!-- Bottom-left minimap / biome & combo badge -->
+      <div class="hud-bottom-left">
+        <div class="combo-pill hidden" id="combo-pill">
+          <span class="combo-mult" id="combo-mult">x2</span>
+          <span class="combo-text">NEAR MISS</span>
+        </div>
+        <div class="minimap-wrap" id="minimap-wrap">
+          <canvas id="minimap-canvas" width="132" height="132"></canvas>
+          <span class="biome-chip" id="biome-chip">GOLDEN COAST</span>
+        </div>
+      </div>
+
+      <!-- Bottom-right tachometer & speed cluster -->
+      <div class="hud-bottom-right">
+        <div class="speed-cluster">
+          <div class="speed-arc-wrap">
+            <svg class="rpm-gauge" viewBox="0 0 180 110">
+              <path class="rpm-bg" d="M 18 98 A 74 74 0 0 1 162 98" fill="none" stroke-width="10" stroke-linecap="round" />
+              <path class="rpm-fill" id="rpm-fill" d="M 18 98 A 74 74 0 0 1 162 98" fill="none" stroke-width="10" stroke-linecap="round" stroke-dasharray="233" stroke-dashoffset="233" />
+            </svg>
+            <div class="speed-readout">
+              <span class="speed-num" id="hud-speed">0</span>
+              <span class="speed-unit">KM/H</span>
+            </div>
+            <div class="gear-badge" id="hud-gear">N</div>
+          </div>
+
+          <div class="nitro-bar-wrap">
+            <div class="nitro-label-row">
+              <span>NITRO</span>
+              <span id="hud-nitro-pct">100%</span>
+            </div>
+            <div class="nitro-track">
+              <div class="nitro-fill" id="hud-nitro-fill"></div>
+            </div>
+          </div>
+
+          <div class="status-pills">
+            <span class="status-pill" id="pill-wheelie">WHEELIE</span>
+            <span class="status-pill offroad" id="pill-offroad">OFF-ROAD</span>
+            <span class="status-pill wrongway" id="pill-boost">BOOST!</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- On-screen touch controls (auto-shown on touch / narrow viewports) -->
+      <div class="touch-controls" id="touch-controls">
+        <div class="touch-pad-left">
+          <button class="touch-btn" id="touch-left" aria-label="Steer Left">◀</button>
+          <button class="touch-btn" id="touch-right" aria-label="Steer Right">▶</button>
+        </div>
+        <div class="touch-pad-right">
+          <button class="touch-btn touch-nitro" id="touch-nitro" aria-label="Nitro Boost">⚡</button>
+          <button class="touch-btn touch-brake" id="touch-brake" aria-label="Brake">■</button>
+          <button class="touch-btn touch-gas" id="touch-gas" aria-label="Accelerate">▲</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- START SCREEN -->
+    <div id="overlay-menu" class="overlay-screen">
+      <div class="menu-card">
+        <div class="brand-badge">HIGH-SPEED MOTORCYCLE RACER</div>
+        <h1 class="game-title"><span>Masbha</span></h1>
+        <p class="menu-subtitle">Carve corners, grab golden coins, trigger nitro, and pull wheelies to dominate the highway.</p>
+
+        <div class="selector-block">
+          <div class="selector-label">MODE</div>
+          <div class="segmented" role="group" aria-label="Game Mode">
+            <button class="seg-btn active" data-mode="race">Grand Prix (3 Laps)</button>
+            <button class="seg-btn" data-mode="endless">Endless Highway</button>
+          </div>
+        </div>
+
+        <div class="selector-block">
+          <div class="selector-label">BIKE LIVERY</div>
+          <div class="livery-row" role="group" aria-label="Bike Color">
+            <button class="livery-btn active" data-livery="rosso" title="Rosso Corsa" style="--swatch:#ff3b30;"></button>
+            <button class="livery-btn" data-livery="cobalt" title="Cobalt GP" style="--swatch:#00a8ff;"></button>
+            <button class="livery-btn" data-livery="volt" title="Volt Lime" style="--swatch:#a3e635;"></button>
+            <button class="livery-btn" data-livery="stealth" title="Neon Stealth" style="--swatch:#f43f5e;"></button>
+          </div>
+        </div>
+
+        <div class="best-strip" id="best-strip">
+          <span>BEST GP: <strong id="best-gp">—</strong></span>
+          <span class="dot-sep">•</span>
+          <span>BEST ENDLESS: <strong id="best-endless">0</strong></span>
+          <span class="dot-sep">•</span>
+          <span>COINS: <strong id="best-coins" class="gold-text">0</strong></span>
+        </div>
+
+        <div class="menu-missions-preview" id="menu-missions"></div>
+
+        <div class="menu-action-row">
+          <button class="secondary-btn garage-open-btn" id="btn-open-garage">
+            <span>GARAGE &amp; BIKES</span>
+          </button>
+          <button class="cta-btn" id="btn-start">
+            <span>RACE NOW</span>
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor">
+              <polygon points="6 4 20 12 6 20 6 4" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="controls-legend">
+          <div class="ctrl-item"><kbd>↑</kbd><kbd>W</kbd> Throttle</div>
+          <div class="ctrl-item"><kbd>↓</kbd><kbd>S</kbd> Brake</div>
+          <div class="ctrl-item"><kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd> Steer</div>
+          <div class="ctrl-item"><kbd>Space</kbd><kbd>Shift</kbd> Nitro</div>
+          <div class="ctrl-item"><kbd>E</kbd><kbd>Z</kbd> Wheelie</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- PAUSE SCREEN -->
+    <div id="overlay-pause" class="overlay-screen hidden">
+      <div class="menu-card compact">
+        <div class="brand-badge">RACE PAUSED</div>
+        <h2 class="overlay-heading">PIT STOP</h2>
+        <div class="btn-stack">
+          <button class="cta-btn" id="btn-resume">RESUME</button>
+          <button class="secondary-btn" id="btn-restart-pause">RESTART</button>
+          <button class="secondary-btn ghost" id="btn-menu-pause">MAIN MENU</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- GARAGE / BIKE SHOP SCREEN -->
+    <div id="overlay-garage" class="overlay-screen hidden">
+      <div class="garage-card">
+        <div class="garage-header">
+          <div>
+            <div class="brand-badge">MASBHA GARAGE</div>
+            <h2 class="overlay-heading">NEW MOTORCYCLES</h2>
+          </div>
+          <div class="garage-wallet">
+            <span class="coin-dot" aria-hidden="true"></span>
+            <span id="garage-coins">0</span>
+          </div>
+        </div>
+
+        <div class="garage-body">
+          <div class="garage-showcase">
+            <canvas id="garage-canvas" width="280" height="220"></canvas>
+            <div class="garage-bike-title" id="garage-bike-name">Street 400</div>
+            <div class="garage-bike-tag" id="garage-bike-tag">BALANCED STARTER</div>
+            <div class="garage-stats">
+              <div class="gstat"><span>SPEED</span><div class="gbar"><div id="gstat-speed"></div></div></div>
+              <div class="gstat"><span>ACCEL</span><div class="gbar"><div id="gstat-accel"></div></div></div>
+              <div class="gstat"><span>HANDLING</span><div class="gbar"><div id="gstat-handle"></div></div></div>
+              <div class="gstat"><span>NITRO</span><div class="gbar"><div id="gstat-nitro"></div></div></div>
+            </div>
+            <button class="cta-btn garage-action-btn" id="btn-bike-action">EQUIPPED</button>
+          </div>
+
+          <div class="garage-right">
+            <div class="selector-label">SELECT MOTORCYCLE</div>
+            <div class="bike-list" id="bike-list"></div>
+            <div class="selector-label" style="margin-top:8px;">MISSIONS (EARN COINS)</div>
+            <div class="missions-list" id="garage-missions"></div>
+          </div>
+        </div>
+
+        <div class="btn-stack horizontal">
+          <button class="secondary-btn" id="btn-close-garage">BACK TO MENU</button>
+          <button class="cta-btn" id="btn-race-from-garage">RACE NOW</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- FINISH / GAME OVER SCREEN -->
+    <div id="overlay-finish" class="overlay-screen hidden">
+      <div class="menu-card">
+        <div class="brand-badge" id="finish-badge">CHECKERED FLAG</div>
+        <h2 class="overlay-heading" id="finish-title">1ST PLACE!</h2>
+        <div class="record-badge hidden" id="record-badge">★ NEW PERSONAL BEST</div>
+        <div class="finish-missions hidden" id="finish-missions"></div>
+
+        <div class="stats-grid">
+          <div class="stat-box">
+            <span class="stat-label" id="stat-1-label">FINISH TIME</span>
+            <span class="stat-value" id="stat-1-val">01:42.3</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">TOP SPEED</span>
+            <span class="stat-value" id="stat-2-val">342 KM/H</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">NEAR MISSES</span>
+            <span class="stat-value" id="stat-3-val">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">COINS</span>
+            <span class="stat-value gold-text" id="stat-coins-val">0</span>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">SCORE</span>
+            <span class="stat-value accent" id="stat-4-val">0</span>
+          </div>
+        </div>
+
+        <div class="btn-stack horizontal">
+          <button class="secondary-btn" id="btn-finish-garage">GARAGE</button>
+          <button class="cta-btn" id="btn-play-again">RACE AGAIN</button>
+          <button class="secondary-btn" id="btn-menu-finish">MENU</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="audio.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
